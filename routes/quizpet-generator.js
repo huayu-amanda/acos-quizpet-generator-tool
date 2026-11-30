@@ -6,8 +6,10 @@ var fs = require('fs');
 var http = require('http');
 var https = require('https');
 var createQuizpetGeneratorService = require('../services/quizpet-generator-service');
+var quizpetConfigHelper = require('../services/quizpet-config');
 
 var routeConfig = {};
+var quizpetConf = {};
 
 // var tryFetchQuizCode = null; // Disabled for now: generator load-quiz uses tryFetchQuizData only.
 var tryFetchQuizData = null;
@@ -130,14 +132,21 @@ var normalizeSupportFiles = function(rawValue) {
 
 var getConfiguredJSTracingRoots = function() {
   var roots = [];
-  var envRoot = process.env.ACOS_JSTRACING_PACKAGE_ROOT;
+  var envRoot = quizpetConfigHelper.getConfigValue(quizpetConf, 'ACOS_JSTRACING_PACKAGE_ROOT');
+  var confCamelRoot = quizpetConfigHelper.getConfigValue(quizpetConf, 'jstracingPackageRoot');
   var configRoot = routeConfig && routeConfig.jstracingPackageRoot;
 
-  if (envRoot && String(envRoot).trim()) {
-    roots.push(String(envRoot).trim());
+  if (envRoot) {
+    roots.push(envRoot);
+  }
+  if (confCamelRoot && roots.indexOf(confCamelRoot) === -1) {
+    roots.push(confCamelRoot);
   }
   if (configRoot && String(configRoot).trim()) {
-    roots.push(String(configRoot).trim());
+    var trimmedConfigRoot = String(configRoot).trim();
+    if (roots.indexOf(trimmedConfigRoot) === -1) {
+      roots.push(trimmedConfigRoot);
+    }
   }
 
   return roots;
@@ -222,7 +231,11 @@ var httpGetJson = function(urlStr) {
 };
 
 var getQuizPetBaseUrl = function() {
-  var base = process.env.QUIZPET_BASE_URL || 'http://host.docker.internal:8080/quizpet';
+  var base = quizpetConfigHelper.getConfigValue(
+    quizpetConf,
+    'QUIZPET_BASE_URL',
+    'http://host.docker.internal:8080/quizpet'
+  );
   return base.replace(/\/$/, '');
 };
 
@@ -271,7 +284,8 @@ var cleanBaseUrl = function(url, fallback) {
 
 var resolveGeneratorSources = function() {
   var localBase = cleanBaseUrl(
-    process.env.QUIZPET_BASE_URL_LOCAL || process.env.QUIZPET_BASE_URL,
+    quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_BASE_URL_LOCAL') ||
+      quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_BASE_URL'),
     'http://host.docker.internal:8080/quizpet'
   );
 
@@ -283,8 +297,12 @@ var resolveGeneratorSources = function() {
       contentPackage: 'jstracing-python',
       quizpetBaseUrl: localBase,
       // Generator page uses admin account to load and author quizzes
-      username: process.env.QUIZPET_USERNAME_ADMIN || process.env.QUIZPET_USERNAME_LOCAL || process.env.QUIZPET_USERNAME || '',
-      password: process.env.QUIZPET_PASSWORD_ADMIN || process.env.QUIZPET_PASSWORD_LOCAL || process.env.QUIZPET_PASSWORD || ''
+      username: quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_USERNAME_ADMIN') ||
+        quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_USERNAME_LOCAL') ||
+        quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_USERNAME'),
+      password: quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_PASSWORD_ADMIN') ||
+        quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_PASSWORD_LOCAL') ||
+        quizpetConfigHelper.getConfigValue(quizpetConf, 'QUIZPET_PASSWORD')
     }
   };
 };
@@ -601,6 +619,7 @@ var createQuizpetRouter = function(handlers, sourceConfig) {
 
 module.exports = function registerQuizpetGeneratorRoutes(app, handlers, config) {
   routeConfig = config || {};
+  quizpetConf = quizpetConfigHelper.loadQuizpetConf(routeConfig.quizpetConfPath);
   var sources = resolveGeneratorSources();
   var localRouter = createQuizpetRouter(handlers, sources.local);
 
